@@ -1,151 +1,131 @@
+import json
+import os
+
 import streamlit as st
-import pandas as pd
-import math
-from pathlib import Path
 
-# Set the title and favicon that appear in the Browser's tab bar.
-st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
-)
+PASSWORD = "Q9mT4vLp8XzR2kNc7WfH"  # nowe hasło, 20 znaków
+DATA_FILE = "sales_tracker.json"
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
 
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
+def load_data():
+    default_data = {
+        "goal_name": "Mój zespół",
+        "target_amount": 25000.0,
+        "current_amount": 0.0
+    }
 
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
-    """
+    if not os.path.exists(DATA_FILE):
+        return default_data
 
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
 
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
+        return {
+            "goal_name": data.get("goal_name", "Mój zespół"),
+            "target_amount": float(data.get("target_amount", 25000.0)),
+            "current_amount": float(data.get("current_amount", 0.0)),
+        }
+    except Exception:
+        return default_data
 
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
+
+def save_data(data):
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+if "authorized" not in st.session_state:
+    st.session_state.authorized = False
+
+data = load_data()
+
+goal_name = data["goal_name"]
+target_amount = data["target_amount"]
+current_amount = data["current_amount"]
+
+remaining_amount = max(target_amount - current_amount, 0.0)
+progress = 0.0 if target_amount <= 0 else min(current_amount / target_amount, 1.0)
+progress_percent = progress * 100
+
+st.set_page_config(page_title="Cel 1 MLN obrotu w 2026!", layout="centered")
+
+st.title("📈 Cel 1 MLN obrotu w 2026!")
+st.subheader(f"Cel: {goal_name}")
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+    st.metric("Cel", f"{target_amount:,.2f} JB".replace(",", " "))
+
+with col2:
+    st.metric("Aktualny wynik", f"{current_amount:,.2f} JB".replace(",", " "))
+
+with col3:
+    st.metric("Brakuje", f"{remaining_amount:,.2f} JB".replace(",", " "))
+
+st.progress(progress)
+
+st.markdown(f"### Realizacja celu: {progress_percent:.2f}%")
+
+if current_amount >= target_amount:
+    st.success(f"🎉 Cel zespołu **{goal_name}** został osiągnięty!")
+else:
+    st.warning(
+        f"Do osiągnięcia celu **{goal_name}** brakuje jeszcze "
+        f"**{remaining_amount:,.2f} JB**.".replace(",", " ")
     )
 
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
+st.divider()
 
-    return gdp_df
+st.subheader("🔐 Panel edycji")
 
-gdp_df = get_gdp_data()
+password_input = st.text_input("Podaj hasło", type="password")
 
-# -----------------------------------------------------------------------------
-# Draw the actual page
+if st.button("Zaloguj"):
+    if password_input == PASSWORD:
+        st.session_state.authorized = True
+        st.success("Zalogowano.")
+    else:
+        st.error("Nieprawidłowe hasło.")
 
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
+if st.session_state.authorized:
+    st.subheader("Edytuj dane")
 
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
+    new_goal_name = st.text_input("Nazwa celu", value=goal_name)
+    new_target_amount = st.number_input(
+        "Kwota celu (JB)",
+        min_value=0.0,
+        value=float(target_amount),
+        step=1000.0
+    )
+    new_current_amount = st.number_input(
+        "Aktualny wynik sprzedaży (JB)",
+        min_value=0.0,
+        value=float(current_amount),
+        step=100.0
+    )
 
-# Add some spacing
-''
-''
+    col_a, col_b = st.columns(2)
 
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
+    with col_a:
+        if st.button("Zapisz dane"):
+            updated_data = {
+                "goal_name": new_goal_name,
+                "target_amount": new_target_amount,
+                "current_amount": new_current_amount,
+            }
+            save_data(updated_data)
+            st.success("Dane zapisane.")
+            st.rerun()
 
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
-
-countries = gdp_df['Country Code'].unique()
-
-if not len(countries):
-    st.warning("Select at least one country")
-
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
-
-''
-''
-''
-
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
-]
-
-st.header('GDP over time', divider='gray')
-
-''
-
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
-)
-
-''
-''
-
-
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
-
-st.header(f'GDP in {to_year}', divider='gray')
-
-''
-
-cols = st.columns(4)
-
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
-
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
-        else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
-
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
-        )
+    with col_b:
+        if st.button("Wyzeruj wynik"):
+            updated_data = {
+                "goal_name": new_goal_name,
+                "target_amount": new_target_amount,
+                "current_amount": 0.0,
+            }
+            save_data(updated_data)
+            st.success("Wynik wyzerowany.")
+            st.rerun()
